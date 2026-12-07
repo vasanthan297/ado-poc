@@ -1,0 +1,45 @@
+[extend]
+useDefault = true
+
+# ---------- Spring Boot Actuator misconfiguration ----------
+
+[[rules]]
+id = "spring-actuator-sensitive-exposure"
+description = "Spring Actuator: sensitive endpoint(s) exposed over HTTP"
+# matches properties, single-line YAML, and env-var forms (relaxed binding)
+regex = '''(?i)management[._-]endpoints[._-]web[._-]exposure[._-]include["']?\s*[=:]\s*["']?[^\n#]*(\*|\benv\b|heapdump|threaddump|configprops|\bbeans\b|\bmappings\b|\bloggers\b|\bshutdown\b|\blogfile\b|jolokia|httpexchanges|\bsessions\b|\bgateway\b|\brefresh\b|\brestart\b)'''
+path = '''(?i)(application[^/]*\.(ya?ml|properties)|values[^/]*\.ya?ml|deployment[^/]*\.ya?ml|dockerfile[^/]*|\.env[^/]*)$'''
+keywords = ["exposure"]
+tags = ["misconfig", "spring-actuator"]
+
+[[rules]]
+id = "spring-actuator-sensitive-exposure-nested-yaml"
+description = "Spring Actuator: nested YAML exposure.include with sensitive endpoint"
+regex = '''(?is)exposure:\s*\n\s*include:\s*["']?[^\n#]*(\*|\benv\b|heapdump|threaddump|configprops|\bbeans\b|\bmappings\b|\bloggers\b|\bshutdown\b|jolokia|httpexchanges|\bsessions\b|\bgateway\b)'''
+path = '''(?i)application[^/]*\.ya?ml$'''
+keywords = ["exposure"]
+tags = ["misconfig", "spring-actuator"]
+
+[[rules]]
+id = "spring-actuator-shutdown-enabled"
+description = "Spring Actuator: shutdown endpoint enabled"
+regex = '''(?i)management[._-]endpoint[._-]shutdown[._-](enabled|access)["']?\s*[=:]\s*["']?(true|unrestricted|read-only)'''
+path = '''(?i)(application[^/]*\.(ya?ml|properties)|values[^/]*\.ya?ml|deployment[^/]*\.ya?ml|dockerfile[^/]*|\.env[^/]*)$'''
+keywords = ["shutdown"]
+tags = ["misconfig", "spring-actuator"]
+
+[[rules]]
+id = "spring-actuator-show-values-always"
+description = "Spring Actuator: env/configprops values unmasked"
+regex = '''(?i)show[._-]?values["']?\s*[=:]\s*["']?always'''
+path = '''(?i)(application[^/]*\.(ya?ml|properties)|values[^/]*\.ya?ml|deployment[^/]*\.ya?ml|dockerfile[^/]*|\.env[^/]*)$'''
+keywords = ["values"]
+tags = ["misconfig", "spring-actuator"]
+
+[[rules]]
+id = "spring-actuator-jolokia-dependency"
+description = "Jolokia (JMX over HTTP) declared as a dependency"
+regex = '''(?i)<artifactId>\s*jolokia[^<]*</artifactId>|org\.jolokia:jolokia'''
+path = '''(?i)(pom\.xml|build\.gradle(\.kts)?)$'''
+keywords = ["jolokia"]
+tags = ["misconfig", "spring-actuator"]
