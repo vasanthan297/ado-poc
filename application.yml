@@ -1,0 +1,136 @@
+# =====================================================================================
+#  !!! INTENTIONALLY INSECURE - TEST FIXTURE ONLY - NEVER DEPLOY !!!
+#
+#  Purpose: trigger every Spring Boot Actuator misconfiguration check
+#           (Gitleaks custom rules, actuator_gate.py, Conftest/OPA, ActuatorExposureTest).
+#  Each issue is tagged [ISSUE-xx] so you can map scanner findings back to this file.
+#  All credentials below are fake placeholders.
+# =====================================================================================
+
+# -------------------------------------------------------------------------------------
+# Document 1: base config - nested YAML form (the most common real-world style)
+# -------------------------------------------------------------------------------------
+spring:
+  application:
+    name: actuator-insecure-demo
+  datasource:
+    url: jdbc:postgresql://db.internal.example:5432/orders
+    username: orders_app
+    password: FAKE-db-password-for-testing-only          # leaks via /env + /heapdump if exposed
+  jmx:
+    enabled: true                                        # [ISSUE-01] JMX on - feeds Jolokia
+
+server:
+  port: 8080
+
+management:
+  server:
+    port: 8080                                           # [ISSUE-02] same port as the app -> actuator reachable via public ingress
+  endpoints:
+    access:
+      default: unrestricted                              # [ISSUE-03] Boot 3.4+: every endpoint enabled with write access
+    enabled-by-default: true                             # [ISSUE-04] Boot <=3.3 equivalent: everything enabled
+    web:
+      base-path: /actuator
+      exposure:
+        include: "*"                                     # [ISSUE-05] wildcard - exposes EVERY endpoint over HTTP (nested YAML form)
+      cors:
+        allowed-origins: "*"                             # [ISSUE-06] any website can call actuator from a victim's browser
+        allowed-methods: GET,POST,DELETE
+    jmx:
+      exposure:
+        include: "*"                                     # [ISSUE-07] all endpoints exposed over JMX too
+  endpoint:
+    shutdown:
+      access: unrestricted                               # [ISSUE-08] POST /actuator/shutdown kills the app (Boot 3.4+)
+      enabled: true                                      # [ISSUE-09] same, older property name
+    env:
+      show-values: always                                # [ISSUE-10] /env returns real secret values unmasked
+      access: unrestricted                               # [ISSUE-11] POST /env can change properties at runtime
+    configprops:
+      show-values: always                                # [ISSUE-12] /configprops returns real values unmasked
+    health:
+      show-details: always                               # [ISSUE-13] anonymous users see DB/Redis/disk internals
+      show-components: always
+    heapdump:
+      access: unrestricted                               # [ISSUE-14] full JVM memory dump downloadable
+    threaddump:
+      access: unrestricted                               # [ISSUE-15]
+    loggers:
+      access: unrestricted                               # [ISSUE-16] POST can flip log levels (DEBUG -> leak tokens / OFF -> hide attacks)
+    logfile:
+      access: unrestricted                               # [ISSUE-17] download of application log
+      external-file: /var/log/app/application.log
+    sessions:
+      access: unrestricted                               # [ISSUE-18] list/delete user sessions
+    httpexchanges:
+      access: unrestricted                               # [ISSUE-19]
+    jolokia:
+      enabled: true                                      # [ISSUE-20] JMX over HTTP -> known RCE paths
+    gateway:
+      access: unrestricted                               # [ISSUE-21] Spring Cloud Gateway routes (CVE-2022-22947 class)
+    refresh:
+      access: unrestricted                               # [ISSUE-22] Spring Cloud: reload config at runtime
+    restart:
+      access: unrestricted                               # [ISSUE-23] Spring Cloud: restart context
+  httpexchanges:
+    recording:
+      enabled: true
+      include: request-headers,response-headers,authorization-header,cookie-headers,principal,remote-address,session-id  # [ISSUE-24] tokens & cookies captured in /httpexchanges
+  info:
+    env:
+      enabled: true                                      # [ISSUE-25] info.* properties surfaced (often misused for build secrets)
+
+---
+# -------------------------------------------------------------------------------------
+# Document 2: "prod" profile - flat dotted-key form (tests single-line / properties-style rules)
+# -------------------------------------------------------------------------------------
+spring:
+  config:
+    activate:
+      on-profile: prod
+
+management.endpoints.web.exposure.include: env,heapdump,threaddump,configprops,beans,mappings,loggers,shutdown,logfile,httpexchanges,startup,sessions,jolokia,gateway   # [ISSUE-26] explicit list of every sensitive endpoint
+management.endpoints.web.exposure.exclude: ""            # [ISSUE-27] safety-net exclude list emptied
+management.endpoint.shutdown.enabled: true               # [ISSUE-28] single-line shutdown enable
+management.endpoint.env.show-values: ALWAYS              # [ISSUE-29] uppercase variant - tests case-insensitive matching
+management.endpoint.health.show-details: always
+
+---
+# -------------------------------------------------------------------------------------
+# Document 3: "dev" profile - quoted / spacing variants (tests regex robustness)
+# -------------------------------------------------------------------------------------
+spring:
+  config:
+    activate:
+      on-profile: dev
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: [ "health", "info", "env", "heapdump", "loggers" ]   # [ISSUE-30] YAML flow-list form
+  endpoint:
+    configprops:
+      show-values: 'always'                              # [ISSUE-31] single-quoted value
+    shutdown:
+      access: read-only                                  # [ISSUE-32] still "enabled" - should be none
+
+---
+# -------------------------------------------------------------------------------------
+# Document 4: "staging" profile - list form
+# -------------------------------------------------------------------------------------
+spring:
+  config:
+    activate:
+      on-profile: staging
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include:                                         # [ISSUE-33] block-list form (include on its own line)
+          - health
+          - mappings
+          - beans
+          - threaddump
